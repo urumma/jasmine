@@ -27,7 +27,7 @@ from PyQt6.QtGui import QPainter, QAction, QDrag, QColor, QFont, QIcon, QPixmap
 from PyQt6.QtWidgets import (
     QApplication, QDialog, QFileDialog, QHBoxLayout, QLabel, QLineEdit,
     QListWidget, QListWidgetItem, QMenu, QPushButton, QToolButton, QVBoxLayout,
-    QWidget, QGridLayout, QGraphicsDropShadowEffect,
+    QWidget, QGridLayout, QGraphicsDropShadowEffect, QSystemTrayIcon,
 )
 
 QUI = os.path.dirname(os.path.abspath(__file__))
@@ -39,33 +39,43 @@ CONFIG = os.path.join(CONFIG_DIR, "config.json")
 MODELLO = os.path.join(QUI, "modello", "vosk-model-small-it-0.22")
 RIGHE = 2
 COLONNE = 5
-ALTEZZA_ROBOT = 261
+SCALA = 0.8  # 1.0 = dimensione originale; 0.8 = il 20% più piccola
+
+
+def S(n):
+    """Misura in pixel ridimensionata con SCALA."""
+    return max(1, round(n * SCALA))
+
+
+ALTEZZA_ROBOT = S(261)
+LATO_RIQUADRO = S(76)
+LATO_ICONA = S(61)
 ACCENTO = "#1f8bff"
 
 STILE = f"""
 #pannello {{
     background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
         stop:0 rgba(22, 34, 58, 140), stop:1 rgba(9, 15, 30, 150));
-    border: 1px solid rgba(130, 180, 255, 150); border-radius: 22px;
+    border: {S(1)}px solid rgba(130, 180, 255, 150); border-radius: {S(22)}px;
 }}
-#titolo {{ color: #eaf3ff; font-size: 15px; font-weight: bold; letter-spacing: 6px; }}
-#voce {{ border: 1px solid transparent; border-radius: 10px; padding: 3px; color: #eaf3ff; font-size: 12px; }}
+#titolo {{ color: #eaf3ff; font-size: {S(15)}px; font-weight: bold; letter-spacing: {S(6)}px; }}
+#voce {{ border: {S(1)}px solid transparent; border-radius: {S(10)}px; padding: {S(3)}px; color: #eaf3ff; font-size: {S(12)}px; }}
 #voce:hover {{ background: rgba(255, 255, 255, 38); }}
-#voce:checked {{ background: rgba(31, 139, 255, 95); border: 1px solid {ACCENTO}; }}
-#stato {{ color: #9db8dc; font-size: 12px; }}
-#chiudi {{ border: none; color: #8fa6c6; font-size: 17px; padding: 2px 6px; border-radius: 8px; }}
+#voce:checked {{ background: rgba(31, 139, 255, 95); border: {S(1)}px solid {ACCENTO}; }}
+#stato {{ color: #9db8dc; font-size: {max(S(12), 11)}px; }}
+#chiudi {{ border: none; color: #8fa6c6; font-size: {S(17)}px; padding: {S(2)}px {S(6)}px; border-radius: {S(8)}px; }}
 #chiudi:hover {{ color: #ffffff; background: rgba(230, 70, 70, 190); }}
 QToolButton#slot {{
-    background: rgba(255, 255, 255, 235); border: 1px solid rgba(255, 255, 255, 120);
-    border-radius: 14px; padding: 0px; color: #1b2a41; font-size: 10px; font-weight: bold;
+    background: rgba(255, 255, 255, 235); border: {S(1)}px solid rgba(255, 255, 255, 120);
+    border-radius: {S(14)}px; padding: {S(0)}px; color: #1b2a41; font-size: {S(10)}px; font-weight: bold;
 }}
-QToolButton#slot:hover {{ border: 2px solid {ACCENTO}; background: #ffffff; }}
+QToolButton#slot:hover {{ border: {S(2)}px solid {ACCENTO}; background: #ffffff; }}
 QToolButton#vuoto {{
-    background: rgba(255, 255, 255, 14); border: 1px dashed rgba(190, 215, 255, 110);
-    border-radius: 14px; color: rgba(200, 220, 255, 150); font-size: 26px;
+    background: rgba(255, 255, 255, 14); border: {S(1)}px dashed rgba(190, 215, 255, 110);
+    border-radius: {S(14)}px; color: rgba(200, 220, 255, 150); font-size: {S(26)}px;
 }}
-QToolButton#vuoto:hover {{ border: 1px dashed {ACCENTO}; background: rgba(31, 139, 255, 50); color: #ffffff; }}
-QToolTip {{ background: #101a2e; color: #eaf3ff; border: 1px solid #3a5f99; padding: 4px 6px; }}
+QToolButton#vuoto:hover {{ border: {S(1)}px dashed {ACCENTO}; background: rgba(31, 139, 255, 50); color: #ffffff; }}
+QToolTip {{ background: #101a2e; color: #eaf3ff; border: {S(1)}px solid #3a5f99; padding: {S(4)}px {S(6)}px; }}
 """
 
 
@@ -491,6 +501,7 @@ class Cruscotto(QWidget):
         super().__init__()
         self.setWindowTitle("Jasmine")
         self.setWindowFlag(Qt.WindowType.FramelessWindowHint)
+        self.setWindowFlag(Qt.WindowType.Tool)  # non compare nell'elenco delle finestre in basso: c'è l'icona nella barra
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setStyleSheet(STILE)
         self.slot, pos, self.ascolto_attivo, self.parla_attiva = carica_config()
@@ -501,18 +512,18 @@ class Cruscotto(QWidget):
         self.parlando.connect(self.occhi)
 
         fuori = QVBoxLayout(self)
-        fuori.setContentsMargins(14, 10, 14, 18)  # spazio per l'ombra
+        fuori.setContentsMargins(S(14), S(10), S(14), S(18))  # spazio per l'ombra
         self.pannello = QWidget()
         self.pannello.setObjectName("pannello")
         fuori.addWidget(self.pannello)
         ombra = QGraphicsDropShadowEffect(self)
-        ombra.setBlurRadius(28)
-        ombra.setOffset(0, 5)
+        ombra.setBlurRadius(S(28))
+        ombra.setOffset(0, S(5))
         ombra.setColor(QColor(0, 0, 0, 150))
         self.pannello.setGraphicsEffect(ombra)
         corpo = QHBoxLayout(self.pannello)
-        corpo.setContentsMargins(20, 14, 20, 20)
-        corpo.setSpacing(20)
+        corpo.setContentsMargins(S(20), S(14), S(20), S(20))
+        corpo.setSpacing(S(20))
 
         def carica(file):
             q = QPixmap(file)
@@ -521,7 +532,7 @@ class Cruscotto(QWidget):
         self.pm_normale, self.pm_parla = pm, carica(IMMAGINE_PARLA)
         self.robot = QLabel()
         self.robot.setPixmap(pm)
-        self.robot.setFixedSize(max(pm.width(), 200), ALTEZZA_ROBOT)
+        self.robot.setFixedSize(max(pm.width(), S(200)), ALTEZZA_ROBOT)
         self.robot.setCursor(Qt.CursorShape.SizeAllCursor)
         self.robot.setToolTip("Trascina per spostare Jasmine")
         corpo.addWidget(self.robot)
@@ -535,15 +546,16 @@ class Cruscotto(QWidget):
         chiudi.setText("✕")
         chiudi.setToolTip("Chiudi")
         chiudi.setCursor(Qt.CursorShape.PointingHandCursor)
-        chiudi.clicked.connect(self.close)
+        chiudi.setToolTip("Nascondi (Jasmine resta nella barra e continua ad ascoltare)")
+        chiudi.clicked.connect(self.nascondi)
         self.voce = QToolButton()
         self.voce.setObjectName("voce")
         ic = QIcon.fromTheme("audio-input-microphone")
         if ic.isNull():
             self.voce.setText("Parla")
         else:
-            self.voce.setIcon(icona_chiara(ic))
-            self.voce.setIconSize(QSize(22, 22))
+            self.voce.setIcon(icona_chiara(ic, S(22)))
+            self.voce.setIconSize(QSize(S(22), S(22)))
         self.voce.setCheckable(True)
         self.voce.setToolTip("Attiva/disattiva l'ascolto: di' «Hey Jasmine, apri …»")
         self.voce.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -558,20 +570,21 @@ class Cruscotto(QWidget):
         self.radio_proc = None
         self.radio_url = None
         testa.addWidget(titolo)
-        testa.addSpacing(14)
+        testa.addSpacing(S(14))
         testa.addWidget(self.voce)
         testa.addWidget(self.stato)
         testa.addStretch()
         testa.addWidget(chiudi)
         destra.addLayout(testa)
-        destra.addSpacing(6)
+        destra.addSpacing(S(6))
         self.griglia = QGridLayout()
-        self.griglia.setSpacing(9)
+        self.griglia.setSpacing(S(9))
         destra.addLayout(self.griglia, 1)
         corpo.addLayout(destra, 1)
 
         self.bottoni = {}
         self.ridisegna()
+        self.crea_icona_barra()
         self.prepara_voce()
         if self.ascolto_attivo:
             QTimer.singleShot(600, lambda: self.voce.setChecked(True))
@@ -588,7 +601,7 @@ class Cruscotto(QWidget):
                 voce = self.slot[r][c]
                 b = Riquadro(r, c, bool(voce))
                 b.scambia.connect(self.sposta)
-                b.setFixedSize(76, 76)
+                b.setFixedSize(LATO_RIQUADRO, LATO_RIQUADRO)
                 b.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
                 b.customContextMenuRequested.connect(
                     lambda p, r=r, c=c, b=b: self.menu(r, c, b.mapToGlobal(p)))
@@ -600,7 +613,7 @@ class Cruscotto(QWidget):
                         b.setToolTip(f"Radio — {st['name']} (tasto destro per cambiare)")
                     else:
                         b.setIcon(icona_da(voce.get("icon", "")))
-                    b.setIconSize(QSize(61, 61))
+                    b.setIconSize(QSize(LATO_ICONA, LATO_ICONA))
                     if voce.get("exec") != "radio":
                         b.setToolTip(voce["name"])
                     b.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
@@ -848,7 +861,57 @@ class Cruscotto(QWidget):
             self.stato.setText(f"Ho sentito «{testo}»: nessuna app corrisponde")
             self.parla("Non ho capito.")
 
+    def crea_icona_barra(self):
+        """Icona nella barra di sistema: clic = mostra/nascondi; il menu ha ascolto ed Esci."""
+        self.esco = False
+        self.tray = None
+        if not QSystemTrayIcon.isSystemTrayAvailable():
+            return
+        self.tray = QSystemTrayIcon(QIcon(os.path.join(QUI, "icona.png")), self)
+        self.tray.setToolTip("Jasmine")
+        menu = QMenu()
+        self.az_mostra = menu.addAction("Mostra Jasmine")
+        self.az_mostra.triggered.connect(self.mostra_nascondi)
+        self.az_ascolto = menu.addAction("Ascolto con la voce")
+        self.az_ascolto.setCheckable(True)
+        self.az_ascolto.setChecked(self.ascolto_attivo)
+        self.az_ascolto.triggered.connect(self.voce.setChecked)
+        self.voce.toggled.connect(self.az_ascolto.setChecked)
+        menu.addSeparator()
+        menu.addAction("Esci").triggered.connect(self.esci)
+        menu.aboutToShow.connect(lambda: self.az_mostra.setText(
+            "Nascondi Jasmine" if self.isVisible() else "Mostra Jasmine"))
+        self.tray.setContextMenu(menu)
+        self.menu_barra = menu  # lo tengo vivo
+        self.tray.activated.connect(
+            lambda motivo: self.mostra_nascondi()
+            if motivo == QSystemTrayIcon.ActivationReason.Trigger else None)
+        self.tray.show()
+
+    def mostra_nascondi(self):
+        if self.isVisible():
+            self.hide()
+        else:
+            self.show()
+            self.raise_()
+            self.activateWindow()
+
+    def nascondi(self):
+        if self.tray:
+            self.hide()
+        else:  # niente barra di sistema: la ✕ chiude davvero
+            self.esci()
+
+    def esci(self):
+        self.esco = True
+        self.close()
+        QApplication.quit()
+
     def closeEvent(self, e):
+        if self.tray and not self.esco:  # chiusura dal gestore finestre: resto nella barra
+            e.ignore()
+            self.hide()
+            return
         if self.player and self.player.poll() is None:
             self.player.terminate()
         self.ferma_radio()
@@ -879,7 +942,7 @@ class Cruscotto(QWidget):
 
     def keyPressEvent(self, e):
         if e.key() == Qt.Key.Key_Escape:
-            self.close()
+            self.nascondi()
 
 
 
@@ -887,7 +950,9 @@ def main():
     app = QApplication(sys.argv)
     app.setApplicationName("jasmine")
     app.setDesktopFileName("cruscotto")
+    app.setQuitOnLastWindowClosed(False)  # nascosta nella barra, Jasmine continua a girare
     w = Cruscotto()
+    app.commitDataRequest.connect(lambda _mgr: setattr(w, "esco", True))  # spegnimento del PC: non restare nella barra
     w.show()
     if not os.path.exists(CONFIG):
         geo = app.primaryScreen().availableGeometry()
